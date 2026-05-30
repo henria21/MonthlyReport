@@ -37,15 +37,22 @@ const sources = [
 ];
 
 
+// In Docker, Puppeteer uses the system Chromium (set via PUPPETEER_EXECUTABLE_PATH).
+// --no-sandbox is required because Docker containers run without a user namespace.
+const dockerPuppeteerConfig = process.env.PUPPETEER_EXECUTABLE_PATH
+  ? { puppeteerConfig: { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH, args: ['--no-sandbox', '--disable-setuid-sandbox'] } }
+  : {};
+
 async function scrapeOne({ companyId, credentials, options: extraOptions = {} }) {
   const scraper = createScraper({
     companyId,
     startDate,
     combineInstallments: false,
     additionalTransactionInformation: true, // fetches bank category per transaction — used as fallback in resolveCategory
-    showBrowser: true, // keeps browser visible — required to avoid bot-detection (429)
+    showBrowser: !process.env.PUPPETEER_EXECUTABLE_PATH, // headless in Docker (no display)
     verbose: false,
     timeout: 120_000,
+    ...dockerPuppeteerConfig,
     ...extraOptions,
   });
 

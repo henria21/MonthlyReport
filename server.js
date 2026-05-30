@@ -36,7 +36,11 @@ async function loadAllTransactions() {
         const card = file.replace('raw-', '').replace('.json', '');
 
         try {
-          const data = JSON.parse(await fs.readFile(path.join(monthPath, file), 'utf-8'));
+          const filePath = path.join(monthPath, file);
+          // Guard against symlink traversal out of reportsDir
+          const resolved = await fs.realpath(filePath).catch(() => filePath);
+          if (!resolved.startsWith(reportsDir + path.sep) && resolved !== reportsDir) continue;
+          const data = JSON.parse(await fs.readFile(filePath, 'utf-8'));
           for (const txn of (data.txns ?? [])) {
             if (!txn.chargedAmount) continue;
             transactions.push({

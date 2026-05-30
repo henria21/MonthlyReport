@@ -1,0 +1,26 @@
+services:
+
+  # ── Dashboard (always running) ────────────────────────────────────────────
+  dashboard:
+    build: .
+    command: node server.js
+    ports:
+      - "127.0.0.1:3000:3000"   # bind to localhost only — not exposed on the network
+    volumes:
+      - ./reports:/app/reports   # persist scraped data on the host
+    env_file:
+      - .env
+    restart: unless-stopped
+
+  # ── Scraper (run on demand, then exit) ───────────────────────────────────
+  # Usage:  docker compose run --rm scraper
+  #         docker compose run --rm scraper 12        ← last 12 months
+  scraper:
+    build: .
+    command: node report.js
+    volumes:
+      - ./reports:/app/reports
+    env_file:
+      - .env
+    profiles:
+      - scrape          # not started by default; use `docker compose run`
