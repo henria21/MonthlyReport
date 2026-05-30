@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>דוח הוצאות</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; }
+    .stat-card { transition: transform .15s; }
+    .stat-card:hover { transform: translateY(-2px); }
+    select { direction: rtl; }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+<!-- Header -->
+<header class="bg-white border-b shadow-sm sticky top-0 z-10">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+    <h1 class="text-xl font-bold text-blue-700 ml-auto">💳 דוח הוצאות</h1>
+
+    <select id="filterCompany" class="border rounded-lg px-3 py-1.5 text-sm bg-white">
+      <option value="">כל הכרטיסים</option>
+    </select>
+    <select id="filterMonth" class="border rounded-lg px-3 py-1.5 text-sm bg-white">
+      <option value="">כל החודשים</option>
+    </select>
+    <select id="filterCard" class="border rounded-lg px-3 py-1.5 text-sm bg-white">
+      <option value="">כל המספרים</option>
+    </select>
+    <select id="filterCategory" class="border rounded-lg px-3 py-1.5 text-sm bg-white">
+      <option value="">כל הקטגוריות</option>
+    </select>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+  <!-- Stat cards -->
+  <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div class="stat-card bg-white rounded-xl shadow-sm p-4 border-r-4 border-blue-500">
+      <p class="text-xs text-gray-500">סה"כ הוצאות</p>
+      <p id="statTotal" class="text-2xl font-bold text-blue-700 mt-1">—</p>
+    </div>
+    <div class="stat-card bg-white rounded-xl shadow-sm p-4 border-r-4 border-purple-500">
+      <p class="text-xs text-gray-500">מספר עסקאות</p>
+      <p id="statCount" class="text-2xl font-bold text-purple-700 mt-1">—</p>
+    </div>
+    <div class="stat-card bg-white rounded-xl shadow-sm p-4 border-r-4 border-green-500">
+      <p class="text-xs text-gray-500">ממוצע לעסקה</p>
+      <p id="statAvg" class="text-2xl font-bold text-green-700 mt-1">—</p>
+    </div>
+    <div class="stat-card bg-white rounded-xl shadow-sm p-4 border-r-4 border-orange-500">
+      <p class="text-xs text-gray-500">קטגוריה מובילה</p>
+      <p id="statTopCat" class="text-lg font-bold text-orange-700 mt-1 truncate">—</p>
+    </div>
+  </div>
+
+  <!-- Charts row 1: donut + monthly bar -->
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div class="bg-white rounded-xl shadow-sm p-4">
+      <h2 class="font-semibold text-sm text-gray-500 mb-3">הוצאות לפי קטגוריה</h2>
+      <div class="relative h-64"><canvas id="chartCategory"></canvas></div>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm p-4">
+      <h2 class="font-semibold text-sm text-gray-500 mb-3">הוצאות לפי חודש</h2>
+      <div class="relative h-64"><canvas id="chartMonthly"></canvas></div>
+    </div>
+  </div>
+
+  <!-- Top merchants -->
+  <div class="bg-white rounded-xl shadow-sm p-4">
+    <h2 class="font-semibold text-sm text-gray-500 mb-3">20 הספקים המובילים</h2>
+    <div class="relative h-72"><canvas id="chartMerchants"></canvas></div>
+  </div>
+
+  <!-- Transactions table -->
+  <div class="bg-white rounded-xl shadow-sm p-4">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="font-semibold text-sm text-gray-500">עסקאות</h2>
+      <input id="searchTxn" type="text" placeholder="חיפוש..." class="border rounded-lg px-3 py-1 text-sm w-48">
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-right text-gray-400 border-b text-xs">
+            <th class="pb-2 font-medium">תאריך</th>
+            <th class="pb-2 font-medium">תיאור</th>
+            <th class="pb-2 font-medium">קטגוריה</th>
+            <th class="pb-2 font-medium">סכום</th>
+            <th class="pb-2 font-medium">חברה</th>
+          </tr>
+        </thead>
+        <tbody id="txnTableBody" class="divide-y divide-gray-50"></tbody>
+      </table>
+    </div>
+    <p id="txnCount" class="text-xs text-gray-400 mt-3"></p>
+  </div>
+
+</main>
+
+<script>
+const CATEGORY_COLORS = {
+  'סופר / מזון':       '#22c55e',
+  'מזון ומשקאות':      '#22c55e',
+  'דלק':               '#f97316',
+  'מסעדות ובתי קפה':  '#ef4444',
+  'בילויים ופנאי':     '#3b82f6',
+  'בריאות ורפואה':     '#3b82f6',
+  'ביגוד והנעלה':      '#ec4899',
+  'חינוך':             '#14b8a6',
+  'תחבורה':            '#eab308',
+  'רכב ותחבורה':      '#eab308',
+  'בריאות ורפואה':    '#3bf67d',
+  'קניות אונליין':     '#6366f1',
+  'חשבונות ושירותים': '#64748b',
+  'טיפוח ויופי':       '#f43f5e',
+  'ריהוט ובית':        '#b45309',
+  'טיסות ותיירות':     '#0369a1',
+  'פיננסים':           '#ec4899',
+  'ביטוח ופיננסים':   '#ec4899',
+  'עירייה וממשלה':    '#78716c',
+  'אחר':               '#d1d5db',
+};
+
+let allTxns = [];
+let charts = {};
+
+function fmt(n) {
+  return Math.abs(n).toLocaleString('he-IL', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' ₪';
+}
+
+function getFilters() {
+  return {
+    company:  document.getElementById('filterCompany').value,
+    month:    document.getElementById('filterMonth').value,
+    card:     document.getElementById('filterCard').value,
+    category: document.getElementById('filterCategory').value,
+    search:   document.getElementById('searchTxn').value.toLowerCase(),
+  };
+}
+
+function filtered() {
+  const f = getFilters();
+  return allTxns.filter(t =>
+    (!f.company  || t.company  === f.company)  &&
+    (!f.month    || t.month    === f.month)     &&
+    (!f.card     || t.card     === f.card)      &&
+    (!f.category || t.category === f.category)  &&
+    (!f.search   || t.description.toLowerCase().includes(f.search))
+  );
+}
+
+function destroyChart(id) {
+  if (charts[id]) { charts[id].destroy(); delete charts[id]; }
+}
+
+function renderAll() {
+  const txns = filtered();
+  const expenses = txns.filter(t => t.chargedAmount < 0);
+  const refunds  = txns.filter(t => t.chargedAmount > 0);
+
+  // --- Stat cards ---
+  // Net = expenses + refunds (refunds are positive so they reduce the total)
+  const totalExpenses = expenses.reduce((s, t) => s + t.chargedAmount, 0);
+  const totalRefunds  = refunds.reduce((s, t)  => s + t.chargedAmount, 0);
+  const netTotal = totalExpenses + totalRefunds;
+  const netLabel = refunds.length
+    ? `${fmt(netTotal)} (זיכויים: ${fmt(totalRefunds)})`
+    : fmt(netTotal);
+  document.getElementById('statTotal').textContent = netLabel;
+  document.getElementById('statCount').textContent = expenses.length;
+  document.getElementById('statAvg').textContent = expenses.length ? fmt(totalExpenses / expenses.length) : '—';
+
+  const byCat = {};
+  for (const t of expenses) byCat[t.category] = (byCat[t.category] ?? 0) + t.chargedAmount;
+  const topCat = Object.entries(byCat).sort((a, b) => a[1] - b[1])[0];
+  document.getElementById('statTopCat').textContent = topCat ? topCat[0] : '—';
+
+  // --- Category donut ---
+  destroyChart('category');
+  const catEntries = Object.entries(byCat).sort((a, b) => a[1] - b[1]);
+  charts.category = new Chart(document.getElementById('chartCategory'), {
+    type: 'doughnut',
+    data: {
+      labels: catEntries.map(([k]) => k),
+      datasets: [{
+        data: catEntries.map(([, v]) => Math.abs(v)),
+        backgroundColor: catEntries.map(([k]) => CATEGORY_COLORS[k] ?? '#d1d5db'),
+        borderWidth: 2,
+        borderColor: '#fff',
+      }],
+    },
+    options: {
+      plugins: { legend: { position: 'right', labels: { font: { size: 11 }, boxWidth: 12 } } },
+      cutout: '60%',
+    },
+  });
+
+  // --- Monthly bar ---
+  destroyChart('monthly');
+  const byMonth = {};
+  for (const t of expenses) byMonth[t.month] = (byMonth[t.month] ?? 0) + t.chargedAmount;
+  const monthEntries = Object.entries(byMonth).sort((a, b) => a[0].localeCompare(b[0]));
+  charts.monthly = new Chart(document.getElementById('chartMonthly'), {
+    type: 'bar',
+    data: {
+      labels: monthEntries.map(([k]) => k),
+      datasets: [{
+        label: 'הוצאות (₪)',
+        data: monthEntries.map(([, v]) => Math.abs(v)),
+        backgroundColor: '#3b82f6',
+        borderRadius: 6,
+      }],
+    },
+    options: {
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { callback: v => v.toLocaleString() } } },
+    },
+  });
+
+  // --- Top merchants ---
+  destroyChart('merchants');
+  const byMerchant = {};
+  for (const t of expenses) byMerchant[t.description] = (byMerchant[t.description] ?? 0) + t.chargedAmount;
+  const top20 = Object.entries(byMerchant).sort((a, b) => a[1] - b[1]).slice(0, 20);
+  charts.merchants = new Chart(document.getElementById('chartMerchants'), {
+    type: 'bar',
+    data: {
+      labels: top20.map(([k]) => k),
+      datasets: [{
+        data: top20.map(([, v]) => Math.abs(v)),
+        backgroundColor: '#6366f1',
+        borderRadius: 4,
+      }],
+    },
+    options: {
+      indexAxis: 'y',
+      plugins: { legend: { display: false } },
+      scales: { x: { beginAtZero: true, ticks: { callback: v => v.toLocaleString() } } },
+    },
+  });
+
+  // --- Table ---
+  const search = getFilters().search;
+  const tableRows = txns
+    .filter(t => !search || t.description.toLowerCase().includes(search))
+    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .slice(0, 200);
+
+  const tbody = document.getElementById('txnTableBody');
+  tbody.innerHTML = tableRows.map(t => `
+    <tr class="hover:bg-gray-50">
+      <td class="py-1.5 pr-1 text-gray-500 whitespace-nowrap">${new Date(t.date).toLocaleDateString('he-IL')}</td>
+      <td class="py-1.5 pr-3 max-w-xs truncate">${t.description}</td>
+      <td class="py-1.5 pr-3">
+        <span class="px-2 py-0.5 rounded-full text-xs" style="background:${(CATEGORY_COLORS[t.category] ?? '#d1d5db')}22;color:${CATEGORY_COLORS[t.category] ?? '#6b7280'}">${t.category}</span>
+      </td>
+      <td class="py-1.5 pr-3 ${t.chargedAmount < 0 ? 'text-red-600' : 'text-green-600'} font-medium tabular-nums">
+        ${t.chargedAmount < 0 ? '-' : '+'}${Math.abs(t.chargedAmount).toLocaleString('he-IL', {minimumFractionDigits: 2, maximumFractionDigits: 2})} ₪
+      </td>
+      <td class="py-1.5 text-gray-400 text-xs">${t.company} · ${t.card}</td>
+    </tr>
+  `).join('');
+  document.getElementById('txnCount').textContent =
+    `מציג ${tableRows.length} מתוך ${txns.length} עסקאות`;
+}
+
+function populateFilters() {
+  const companies  = [...new Set(allTxns.map(t => t.company))].sort();
+  const months     = [...new Set(allTxns.map(t => t.month))].sort().reverse();
+  const cards      = [...new Set(allTxns.map(t => t.card))].sort();
+  const categories = [...new Set(allTxns.map(t => t.category))].sort();
+
+  const sel = (id, vals) => {
+    const el = document.getElementById(id);
+    const cur = el.value;
+    el.innerHTML = `<option value="">הכל</option>` +
+      vals.map(v => `<option value="${v}" ${v === cur ? 'selected' : ''}>${v}</option>`).join('');
+  };
+  sel('filterCompany',  companies);
+  sel('filterMonth',    months);
+  sel('filterCard',     cards);
+  sel('filterCategory', categories);
+}
+
+// Wire up filters + search
+['filterCompany','filterMonth','filterCard','filterCategory'].forEach(id =>
+  document.getElementById(id).addEventListener('change', renderAll)
+);
+document.getElementById('searchTxn').addEventListener('input', renderAll);
+
+// Load data
+fetch('/api/transactions')
+  .then(r => r.json())
+  .then(data => {
+    allTxns = data;
+    populateFilters();
+    renderAll();
+  })
+  .catch(e => {
+    document.querySelector('main').innerHTML =
+      `<div class="text-center py-20 text-red-500">שגיאה בטעינת הנתונים: ${e.message}</div>`;
+  });
+</script>
+</body>
+</html>
