@@ -37,11 +37,16 @@ export const CATEGORY_COLORS = {
 const ALIASES = config.aliases ?? {};
 const normalize = cat => ALIASES[cat] ?? cat;
 
-export function resolveCategory(t) {
+// overrides: optional {description → category} map (loaded from overrides.json)
+export function resolveCategory(t, overrides = {}) {
   const desc = (t.description ?? '').trim();
+  // 1. Manual overrides (exact match) take top priority
+  if (overrides[desc]) return overrides[desc];
+  // 2. Keyword rules from categories.json
   for (const [cat, patterns] of Object.entries(CATEGORIES)) {
     if (patterns.some(p => p.test(desc))) return normalize(cat);
   }
+  // 3. Bank-supplied category as fallback
   const bankCat = t.category?.trim();
   if (bankCat) return normalize(bankCat);
   return 'אחר';

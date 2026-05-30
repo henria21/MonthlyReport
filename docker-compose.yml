@@ -3,7 +3,7 @@ services:
   # ── Dashboard (always running) ────────────────────────────────────────────
   dashboard:
     build: .
-    command: node server.js
+    command: node app.js
     ports:
       - "127.0.0.1:3000:3000"   # bind to localhost only — not exposed on the network
     volumes:

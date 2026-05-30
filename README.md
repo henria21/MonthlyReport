@@ -70,7 +70,7 @@ Output files are written to `reports/{company}/{YYYY-MM}/`:
 ### Launch the dashboard
 
 ```bash
-node server.js
+node app.js
 # then open http://localhost:3000
 ```
 
@@ -201,7 +201,54 @@ Aliases map these bank names (and any other variants) to your canonical category
   ```
 - Aliases apply to **both** keyword-matched categories and bank-provided categories — no need to duplicate entries.
 
-After editing `categories.json`, **restart the server** (`Ctrl+C` → `node server.js`) for changes to take effect. No re-scraping needed.
+After editing `categories.json`, **restart the server** (`Ctrl+C` → `node app.js`) for changes to take effect. No re-scraping needed.
+
+---
+
+## AI category suggestions (OpenAI)
+
+The dashboard has a built-in tool to automatically categorise transactions that ended up in **"אחר"** (Other).
+
+### Setup
+
+Add your OpenAI API key to `.env`:
+
+```env
+OPENAI_API_KEY=sk-...
+```
+
+Get a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys).  
+The key is only used when you click the suggest button — no background calls are made.  
+If the key is missing, the button still appears but shows a Hebrew error when clicked.
+
+### How to use
+
+1. Open the dashboard (`http://localhost:3000`).
+2. The **🔍 לא ידועות (N)** button in the header shows how many transactions are uncategorised.
+3. Click it → a modal opens listing all unique descriptions with their occurrence counts.
+4. Click **✨ הצע עם OpenAI** — all descriptions are sent in one batch to `gpt-4o-mini`.
+5. A table appears with a suggested category for each description:
+   - Rows where the AI couldn't find a good match are **highlighted yellow** and pre-unchecked.
+   - Every row has a dropdown so you can override the suggestion before saving.
+   - **"בחר הכל"** selects or deselects everything at once.
+6. Click **✅ שמור נבחרים** — approved mappings are saved to `overrides.json`.
+7. The dashboard reloads automatically and the badge count drops.
+
+### How approved mappings work
+
+Approved mappings are stored in **`overrides.json`** as a simple `description → category` map:
+
+```json
+{
+  "שוורמה אבו-חסן": "מסעדות ובתי קפה",
+  "עמלת העברה": "פיננסים"
+}
+```
+
+- Overrides are checked **before** keyword rules — they take highest priority.
+- The server hot-reloads `overrides.json` on every `/api/transactions` request — **no restart needed**.
+- You can edit `overrides.json` manually to fix or remove a mapping.
+- Unlike `categories.json` rules (which match any transaction containing a keyword), overrides match the **exact description string**.
 
 ---
 

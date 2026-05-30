@@ -20,6 +20,11 @@
   <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
     <h1 class="text-xl font-bold text-blue-700 ml-auto">💳 דוח הוצאות</h1>
 
+    <button id="btnOpenModal" onclick="openCategoryModal()"
+      class="border rounded-lg px-3 py-1.5 text-sm bg-white hover:bg-gray-50 text-purple-700 border-purple-300 whitespace-nowrap">
+      🔍 <span id="unknownBadge">לא ידועות</span>
+    </button>
+
     <select id="filterCompany" class="border rounded-lg px-3 py-1.5 text-sm bg-white">
       <option value="">כל הכרטיסים</option>
     </select>
@@ -99,6 +104,25 @@
   </div>
 
 </main>
+
+<!-- ── Category Suggestion Modal ──────────────────────────────────────────── -->
+<div id="catModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4"
+     onclick="if(event.target===this)closeCategoryModal()">
+  <div class="bg-white rounded-2xl shadow-xl w-full max-w-2xl flex flex-col" style="max-height:90vh">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between px-5 py-4 border-b shrink-0">
+      <h2 class="font-bold text-base">🔍 הצעות קטגוריה לעסקאות לא ידועות</h2>
+      <button onclick="closeCategoryModal()" class="text-gray-400 hover:text-gray-700 text-2xl leading-none">&times;</button>
+    </div>
+
+    <!-- Body (scrollable) -->
+    <div id="catModalContent" class="p-5 overflow-y-auto flex-1">
+      <div class="text-center py-10 text-gray-400">טוען…</div>
+    </div>
+
+  </div>
+</div>
 
 <script>
 const CATEGORY_COLORS = {
@@ -329,11 +353,235 @@ fetch('/api/transactions')
     allTxns = data;
     populateFilters();
     renderAll();
+    updateUnknownBadge();
   })
   .catch(e => {
     document.querySelector('main').innerHTML =
       `<div class="text-center py-20 text-red-500">שגיאה בטעינת הנתונים: ${e.message}</div>`;
   });
+
+// ── Category Suggestion Modal ─────────────────────────────────────────────────
+
+let _unknownItems = [];   // [{description, count}]
+let _suggestions  = [];   // [{description, suggested}]
+let _knownCats    = [];   // string[]
+
+function updateUnknownBadge() {
+  const count = allTxns.filter(t => t.category === 'אחר').length;
+  const badge = document.getElementById('unknownBadge');
+  const btn   = document.getElementById('btnOpenModal');
+  if (!badge || !btn) return;
+  badge.textContent = count > 0 ? `לא ידועות (${count})` : 'לא ידועות';
+  btn.classList.toggle('opacity-40', count === 0);
+}
+
+function closeCategoryModal() {
+  document.getElementById('catModal').classList.add('hidden');
+}
+
+async function openCategoryModal() {
+  document.getElementById('catModal').classList.remove('hidden');
+  document.getElementById('catModalContent').innerHTML =
+    `<div class="text-center py-10 text-gray-400">טוען…</div>`;
+  try {
+    const [unknownData, catsData] = await Promise.all([
+      fetch('/api/unknown-categories').then(r => r.json()),
+      fetch('/api/categories').then(r => r.json()),
+    ]);
+    _unknownItems = unknownData;
+    _knownCats    = catsData;
+    _suggestions  = [];
+    renderModalIdle();
+  } catch (e) {
+    document.getElementById('catModalContent').innerHTML =
+      `<div class="text-red-500 text-center py-10">שגיאה: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderModalIdle() {
+  const total = _unknownItems.reduce((s, i) => s + i.count, 0);
+  const none  = _unknownItems.length === 0;
+
+  document.getElementById('catModalContent').innerHTML = none
+    ? `<div class="text-center py-10 text-green-600 text-lg">✅ כל העסקאות מסווגות!</div>`
+    : `
+      <div class="flex items-center justify-between mb-4">
+        <p class="text-sm text-gray-600">
+          נמצאו <strong>${_unknownItems.length}</strong> תיאורים ייחודיים
+          <span class="text-gray-400">(${total} עסקאות)</span>
+        </p>
+        <button id="btnSuggest" onclick="runSuggestions()"
+          class="flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700">
+          ✨ הצע עם OpenAI
+        </button>
+      </div>
+      <div class="rounded-lg border overflow-hidden">
+        <div class="max-h-72 overflow-y-auto">
+          <table class="w-full text-sm">
+            <tbody class="divide-y">
+              ${_unknownItems.map(i => `
+                <tr class="hover:bg-gray-50">
+                  <td class="px-3 py-1.5">${esc(i.description)}</td>
+                  <td class="px-3 py-1.5 text-gray-400 text-xs text-left tabular-nums">${i.count}×</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p class="text-xs text-gray-400 mt-3 text-center">לחץ "הצע עם OpenAI" לקבלת הצעות אוטומטיות</p>
+    `;
+}
+
+async function runSuggestions() {
+  const btn = document.getElementById('btnSuggest');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ שולח ל-OpenAI…'; }
+
+  try {
+    const res = await fetch('/api/suggest-categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ descriptions: _unknownItems.map(i => i.description) }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? 'שגיאה לא ידועה');
+    _suggestions = data.suggestions;
+    renderModalSuggestions();
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = '✨ הצע עם OpenAI'; }
+    alert(`שגיאה מ-OpenAI: ${e.message}`);
+  }
+}
+
+function renderModalSuggestions() {
+  const catOpts = _knownCats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+
+  document.getElementById('catModalContent').innerHTML = `
+    <div class="flex items-center justify-between mb-3">
+      <p class="text-sm text-gray-600">
+        סמן את ההצעות שברצונך לאשר ולחץ "שמור"
+      </p>
+      <div class="flex items-center gap-2">
+        <label class="text-xs text-gray-500 flex items-center gap-1 cursor-pointer">
+          <input type="checkbox" id="selectAll" checked onchange="modalToggleAll(this.checked)"> בחר הכל
+        </label>
+      </div>
+    </div>
+    <div class="rounded-lg border overflow-hidden">
+      <div class="max-h-[45vh] overflow-y-auto">
+        <table class="w-full text-sm">
+          <thead class="sticky top-0 bg-gray-50 border-b">
+            <tr class="text-right text-xs text-gray-500">
+              <th class="px-3 py-2 w-8"></th>
+              <th class="px-3 py-2">תיאור</th>
+              <th class="px-3 py-2">קטגוריה מוצעת</th>
+              <th class="px-3 py-2 text-left w-16">×</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y" id="suggestionsBody">
+            ${_suggestions.map((s, idx) => {
+              const count = _unknownItems.find(i => i.description === s.description)?.count ?? 1;
+              const isOther = s.suggested === 'אחר';
+              return `
+                <tr class="hover:bg-gray-50 ${isOther ? 'bg-yellow-50' : ''}">
+                  <td class="px-3 py-2 text-center">
+                    <input type="checkbox" class="sug-check" data-idx="${idx}" ${isOther ? '' : 'checked'}>
+                  </td>
+                  <td class="px-3 py-2 max-w-[16rem] truncate" title="${esc(s.description)}">${esc(s.description)}</td>
+                  <td class="px-3 py-2">
+                    <select class="sug-cat border rounded px-2 py-0.5 text-xs w-full" data-idx="${idx}"
+                      onchange="_suggestions[${idx}].suggested=this.value;updateApproveBtn()">
+                      ${_knownCats.map(c =>
+                        `<option value="${esc(c)}" ${c === s.suggested ? 'selected' : ''}>${esc(c)}</option>`
+                      ).join('')}
+                    </select>
+                  </td>
+                  <td class="px-3 py-2 text-gray-400 text-xs text-left tabular-nums">${count}×</td>
+                </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="mt-4 flex items-center justify-between">
+      <span id="approveCount" class="text-sm text-gray-500"></span>
+      <div class="flex gap-2">
+        <button onclick="closeCategoryModal()"
+          class="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border rounded-lg">סגור</button>
+        <button id="btnApprove" onclick="applyApproved()"
+          class="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-40"
+          disabled>✅ שמור נבחרים</button>
+      </div>
+    </div>
+  `;
+
+  // Wire checkbox listeners
+  document.querySelectorAll('.sug-check').forEach(cb =>
+    cb.addEventListener('change', updateApproveBtn)
+  );
+  updateApproveBtn();
+}
+
+function updateApproveBtn() {
+  const n   = document.querySelectorAll('.sug-check:checked').length;
+  const btn = document.getElementById('btnApprove');
+  const lbl = document.getElementById('approveCount');
+  if (btn) { btn.disabled = n === 0; btn.textContent = `✅ שמור ${n} נבחרים`; }
+  if (lbl) lbl.textContent = `${n} מתוך ${_suggestions.length} נבחרו`;
+  // Sync selectAll checkbox
+  const all = document.getElementById('selectAll');
+  if (all) all.indeterminate = n > 0 && n < _suggestions.length;
+  if (all) all.checked = n === _suggestions.length;
+}
+
+function modalToggleAll(checked) {
+  document.querySelectorAll('.sug-check').forEach(cb => cb.checked = checked);
+  updateApproveBtn();
+}
+
+async function applyApproved() {
+  const approved = [];
+  document.querySelectorAll('.sug-check:checked').forEach(cb => {
+    const idx = parseInt(cb.dataset.idx);
+    const catEl = document.querySelector(`.sug-cat[data-idx="${idx}"]`);
+    approved.push({ description: _suggestions[idx].description, category: catEl?.value ?? _suggestions[idx].suggested });
+  });
+  if (!approved.length) return;
+
+  const btn = document.getElementById('btnApprove');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ שומר…'; }
+
+  try {
+    const res = await fetch('/api/apply-categories', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ approved }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error ?? 'שגיאה');
+
+    closeCategoryModal();
+
+    // Reload transactions and refresh UI
+    const r = await fetch('/api/transactions');
+    allTxns = await r.json();
+    populateFilters();
+    renderAll();
+    updateUnknownBadge();
+
+    showToast(`נשמרו ${data.saved} מיפויים ✅`);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = `✅ שמור`; }
+    alert(`שגיאה: ${e.message}`);
+  }
+}
+
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'fixed bottom-6 left-1/2 -translate-x-1/2 bg-green-700 text-white px-6 py-3 rounded-full shadow-xl text-sm z-50 transition-opacity';
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 400); }, 2600);
+}
 </script>
 </body>
 </html>
