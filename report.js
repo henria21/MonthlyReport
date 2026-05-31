@@ -3,7 +3,7 @@ import { CompanyTypes, createScraper } from 'israeli-bank-scrapers';
 import fs from 'node:fs/promises';
 import { resolveCategory } from './categories.js';
 
-const monthsBack = parseInt(process.argv[2]) || 1;
+const monthsBack = process.argv[2] !== undefined ? Math.max(0, parseInt(process.argv[2]) || 0) : 1;
 const startDate = new Date();
 startDate.setMonth(startDate.getMonth() - monthsBack);
 startDate.setDate(1);
@@ -49,7 +49,7 @@ async function scrapeOne({ companyId, credentials, options: extraOptions = {} })
     startDate,
     combineInstallments: false,
     additionalTransactionInformation: true, // fetches bank category per transaction — used as fallback in resolveCategory
-    showBrowser: !process.env.PUPPETEER_EXECUTABLE_PATH, // headless in Docker (no display)
+    showBrowser: false,
     verbose: false,
     timeout: 120_000,
     ...dockerPuppeteerConfig,

@@ -20,6 +20,16 @@
   <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
     <h1 class="text-xl font-bold text-blue-700 ml-auto">💳 דוח הוצאות</h1>
 
+    <button id="btnPredict" onclick="togglePredictions()"
+      class="border rounded-lg px-3 py-1.5 text-sm bg-white hover:bg-gray-50 text-indigo-700 border-indigo-300 whitespace-nowrap">
+      🔮 תחזית
+    </button>
+
+    <button id="btnOpenScrape" onclick="openScrapeModal()"
+      class="border rounded-lg px-3 py-1.5 text-sm bg-white hover:bg-gray-50 text-green-700 border-green-300 whitespace-nowrap">
+      ⚡ משיכת נתונים
+    </button>
+
     <button id="btnOpenModal" onclick="openCategoryModal()"
       class="border rounded-lg px-3 py-1.5 text-sm bg-white hover:bg-gray-50 text-purple-700 border-purple-300 whitespace-nowrap">
       🔍 <span id="unknownBadge">לא ידועות</span>
@@ -103,7 +113,54 @@
     <p id="txnCount" class="text-xs text-gray-400 mt-3"></p>
   </div>
 
+  <!-- Predictions summary panel (hidden until button clicked) -->
+  <div id="predictionsPanel" class="hidden bg-white rounded-xl shadow-sm p-4">
+    <h2 class="font-semibold text-sm text-gray-500 mb-4">🔮 תבניות חיוב שזוהו</h2>
+    <div id="predictionsPanelBody"></div>
+  </div>
+
 </main>
+
+<!-- ── Scraper Modal ──────────────────────────────────────────────────────── -->
+<div id="scrapeModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-2"
+     onclick="if(event.target===this&&!_scrapeRunning)closeScrapeModal()">
+  <div class="bg-white rounded-2xl shadow-xl w-full max-w-4xl flex flex-col" style="max-height:95vh">
+
+    <!-- Header -->
+    <div class="flex items-center justify-between px-5 py-4 border-b shrink-0">
+      <h2 class="font-bold text-base">⚡ משיכת נתונים</h2>
+      <button id="btnCloseScrape" onclick="closeScrapeModal()"
+        class="text-gray-400 hover:text-gray-700 text-2xl leading-none">&times;</button>
+    </div>
+
+    <!-- Controls bar -->
+    <div class="px-5 py-3 border-b shrink-0 flex items-center gap-3 flex-wrap">
+      <label class="text-sm text-gray-600 shrink-0">היקף:</label>
+      <select id="scrapeMonths" class="border rounded-lg px-3 py-1.5 text-sm bg-white">
+        <option value="1">החודש הנוכחי</option>
+        <option value="12">12 חודשים אחרונים</option>
+        <option value="0" data-future="true">2 חודשים קדימה</option>
+      </select>
+      <button id="btnRunScrape" onclick="startScrape()"
+        class="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-40">
+        ▶ הפעל
+      </button>
+      <button id="btnCancelScrape" onclick="cancelScrape()" style="display:none"
+        class="px-4 py-2 bg-red-600 text-white rounded-lg text-sm font-medium hover:bg-red-700">
+        ✕ בטל
+      </button>
+      <span id="scrapeStatus" class="text-xs text-gray-400 mr-auto"></span>
+    </div>
+
+    <!-- Terminal log -->
+    <div id="scrapeLog"
+      class="p-4 font-mono text-sm overflow-y-auto flex-1 bg-gray-950 text-gray-300 rounded-b-2xl leading-6"
+      style="min-height:320px; max-height:72vh">
+      <span class="text-gray-600">בחר היקף ולחץ "הפעל" להתחלת הסריקה…</span>
+    </div>
+
+  </div>
+</div>
 
 <!-- ── Category Suggestion Modal ──────────────────────────────────────────── -->
 <div id="catModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4"
@@ -165,10 +222,17 @@ function esc(s) {
     .replace(/'/g, '&#39;');
 }
 
-// Returns "YYYY-MM" string for N months ago from today
+// Returns "YYYY-MM" string N months ago (n=1 → current month)
 function monthCutoff(n) {
   const d = new Date();
   d.setMonth(d.getMonth() - n + 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// Returns "YYYY-MM" string N months into the future
+function monthForward(n) {
+  const d = new Date();
+  d.setMonth(d.getMonth() + n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
@@ -188,6 +252,7 @@ function filtered() {
   const f = getFilters();
   const rangeN = RANGE_OPTIONS[f.month];
   const cutoff = rangeN ? monthCutoff(rangeN) : null;
+
   return allTxns.filter(t =>
     (!f.company  || t.company  === f.company)  &&
     (cutoff ? t.month >= cutoff : (!f.month || t.month === f.month)) &&
@@ -287,29 +352,57 @@ function renderAll() {
     },
   });
 
-  // --- Table ---
+  // --- Table (real + predictions when active) ---
   const search = getFilters().search;
-  const tableRows = txns
+  const f = getFilters();
+  const rangeN  = RANGE_OPTIONS[f.month];
+  const cutoff  = rangeN ? monthCutoff(rangeN) : null;
+  const predRows = _predictionsActive ? allPredictions.filter(p =>
+    (!f.company  || p.company  === f.company)  &&
+    (cutoff ? p.month >= cutoff : (!f.month || p.month === f.month)) &&
+    (!f.card     || p.card     === f.card)      &&
+    (!f.category || p.category === f.category)  &&
+    (!search     || p.description.toLowerCase().includes(search))
+  ) : [];
+
+  const tableRows = [...txns, ...predRows]
     .filter(t => !search || t.description.toLowerCase().includes(search))
     .sort((a, b) => new Date(b.date) - new Date(a.date))
     .slice(0, 200);
 
   const tbody = document.getElementById('txnTableBody');
-  tbody.innerHTML = tableRows.map(t => `
-    <tr class="hover:bg-gray-50">
+  tbody.innerHTML = tableRows.map(t => {
+    const isPred   = !!t.predicted;
+    const rowClass = isPred ? 'bg-indigo-50/40 border-dashed opacity-80' : 'hover:bg-gray-50';
+    const instBadge = t.installments
+      ? `<span class="mr-1.5 px-1.5 py-0.5 rounded text-xs bg-blue-100 text-blue-600 font-mono whitespace-nowrap">${t.installments.number}/${t.installments.total}</span>`
+      : '';
+    const predBadge = isPred ? `<span class="mr-1 text-indigo-400 text-xs">🔮</span>` : '';
+    const amtColor  = isPred ? 'text-indigo-500' : (t.chargedAmount < 0 ? 'text-red-600' : 'text-green-600');
+    return `
+    <tr class="${rowClass}">
       <td class="py-1.5 pr-1 text-gray-500 whitespace-nowrap">${new Date(t.date).toLocaleDateString('he-IL')}</td>
-      <td class="py-1.5 pr-3 max-w-xs truncate">${esc(t.description)}</td>
+      <td class="py-1.5 pr-3 max-w-xs">
+        <div class="flex items-center gap-1 flex-wrap">
+          ${predBadge}${instBadge}
+          <span class="truncate" title="${esc(t.memo ?? t.description)}">${esc(t.description)}</span>
+        </div>
+      </td>
       <td class="py-1.5 pr-3">
         <span class="px-2 py-0.5 rounded-full text-xs" style="background:${(CATEGORY_COLORS[t.category] ?? '#d1d5db')}22;color:${CATEGORY_COLORS[t.category] ?? '#6b7280'}">${esc(t.category)}</span>
       </td>
-      <td class="py-1.5 pr-3 ${t.chargedAmount < 0 ? 'text-red-600' : 'text-green-600'} font-medium tabular-nums">
+      <td class="py-1.5 pr-3 ${amtColor} font-medium tabular-nums">
         ${t.chargedAmount < 0 ? '-' : '+'}${Math.abs(t.chargedAmount).toLocaleString('he-IL', {minimumFractionDigits: 2, maximumFractionDigits: 2})} ₪
       </td>
       <td class="py-1.5 text-gray-400 text-xs">${esc(t.company)} · ${esc(t.card)}</td>
-    </tr>
-  `).join('');
+    </tr>`;
+  }).join('');
+  const predCount = tableRows.filter(t => t.predicted).length;
+  const realCount = tableRows.length - predCount;
   document.getElementById('txnCount').textContent =
-    `מציג ${tableRows.length} מתוך ${txns.length} עסקאות`;
+    predCount
+      ? `מציג ${realCount} עסקאות + ${predCount} תחזיות`
+      : `מציג ${tableRows.length} מתוך ${txns.length} עסקאות`;
 }
 
 function populateFilters() {
@@ -328,16 +421,24 @@ function populateFilters() {
   sel('filterCard',     cards);
   sel('filterCategory', categories);
 
-  // Month filter: range shortcuts + individual months
-  const monthEl = document.getElementById('filterMonth');
+  // Month filter: range shortcuts + individual months (future ones labelled)
+  const monthEl  = document.getElementById('filterMonth');
   const curMonth = monthEl.value;
+  const nowMonth = monthCutoff(1); // current YYYY-MM
+
+  const pastMonths   = months.filter(m => m <  nowMonth); // already billed
+  const futureMonths = months.filter(m => m >= nowMonth); // current month billed next month + forward
+
   monthEl.innerHTML =
     `<option value="">כל החודשים</option>` +
     `<option value="last3"  ${curMonth==='last3'  ? 'selected':''}>3 חודשים אחרונים</option>` +
     `<option value="last6"  ${curMonth==='last6'  ? 'selected':''}>6 חודשים אחרונים</option>` +
     `<option value="last12" ${curMonth==='last12' ? 'selected':''}>12 חודשים אחרונים</option>` +
-    `<optgroup label="──────────────"></optgroup>` +
-    months.map(v => `<option value="${v}" ${v === curMonth ? 'selected' : ''}>${v}</option>`).join('');
+    (futureMonths.length ? `<optgroup label="── עתידי ──"></optgroup>` +
+      futureMonths.map(v => `<option value="${v}" ${v === curMonth ? 'selected' : ''}>${v} (עתידי)</option>`).join('') +
+      `<optgroup label="── עבר ──"></optgroup>`
+    : `<optgroup label="──────────────"></optgroup>`) +
+    pastMonths.map(v => `<option value="${v}" ${v === curMonth ? 'selected' : ''}>${v}</option>`).join('');
 }
 
 // Wire up filters + search
@@ -359,6 +460,351 @@ fetch('/api/transactions')
     document.querySelector('main').innerHTML =
       `<div class="text-center py-20 text-red-500">שגיאה בטעינת הנתונים: ${e.message}</div>`;
   });
+
+// ── Predictions ───────────────────────────────────────────────────────────────
+
+let allPredictions     = [];
+let allPatterns        = [];
+let _predictionsActive = false;
+let _predictionsLoaded = false;
+
+async function togglePredictions() {
+  const btn   = document.getElementById('btnPredict');
+  const panel = document.getElementById('predictionsPanel');
+
+  if (_predictionsActive) {
+    // Hide
+    _predictionsActive = false;
+    panel.classList.add('hidden');
+    btn.textContent = '🔮 תחזית';
+    btn.classList.remove('bg-indigo-50');
+    renderAll();
+    return;
+  }
+
+  // Load if first time
+  if (!_predictionsLoaded) {
+    btn.textContent = '⏳ מחשב…';
+    btn.disabled = true;
+    try {
+      const data = await fetch('/api/predictions').then(r => r.json());
+      allPredictions     = data.predictions  ?? [];
+      allPatterns        = data.patterns     ?? [];
+      _predictionsLoaded = true;
+    } catch (e) {
+      btn.textContent = '🔮 תחזית';
+      btn.disabled = false;
+      showToast(`שגיאה: ${e.message}`);
+      return;
+    }
+    btn.disabled = false;
+  }
+
+  _predictionsActive = true;
+  btn.textContent = '🙈 הסתר תחזית';
+  btn.classList.add('bg-indigo-50');
+  panel.classList.remove('hidden');
+  renderPredictionsPanel();
+  renderAll();
+}
+
+function _typeLabel(type) {
+  return type === 'installment' ? 'תשלומים' : type === 'bimonthly' ? 'דו-חודשי' : 'חודשי';
+}
+function _typeBadge(type) {
+  const styles = {
+    installment: 'bg-blue-100 text-blue-700',
+    recurring:   'bg-green-100 text-green-700',
+    bimonthly:   'bg-amber-100 text-amber-700',
+  };
+  return `<span class="px-1.5 py-0.5 rounded text-xs font-medium ${styles[type] ?? ''}">${_typeLabel(type)}</span>`;
+}
+
+function renderPredictionsPanel() {
+  const el = document.getElementById('predictionsPanelBody');
+  if (!allPatterns.length) {
+    el.innerHTML = '<p class="text-sm text-gray-400">לא זוהו תבניות חוזרות בנתונים הקיימים.</p>';
+    return;
+  }
+
+  const confirmed   = allPatterns.filter(p => p.confirmed);
+  const proposed    = allPatterns.filter(p => !p.confirmed && p.type !== 'installment');
+  const installments = allPatterns.filter(p => p.type === 'installment');
+
+  // ── Summary stats ────────────────────────────────────────────────
+  const confirmedMonthly  = confirmed.filter(p => p.type === 'recurring');
+  const confirmedBi       = confirmed.filter(p => p.type === 'bimonthly');
+  const confirmedInst     = confirmed.filter(p => p.type === 'installment');
+  // Effective monthly cost: recurring × 1 + bimonthly × 0.5 + installments × 1
+  const monthlyTotal = [
+    ...confirmedMonthly.map(p => Math.abs(p.amount)),
+    ...confirmedBi.map(p => Math.abs(p.amount) / 2),
+    ...confirmedInst.map(p => Math.abs(p.amount)),
+  ].reduce((s, v) => s + v, 0);
+  // Installments remaining total cost
+  const installRemainingTotal = installments.reduce((s, p) => s + Math.abs(p.amount) * p.remaining, 0);
+  const installNextMonth      = installments.reduce((s, p) => s + Math.abs(p.amount), 0);
+
+  const summaryBar = `
+    <div class="grid grid-cols-2 gap-3 mb-5">
+      <div class="rounded-lg border bg-green-50 px-4 py-3">
+        <p class="text-xs text-gray-500 mb-1">הוצאות חוזרות (חודשי משוקלל)</p>
+        <p class="text-xl font-bold text-green-700 tabular-nums">${monthlyTotal > 0 ? Math.round(monthlyTotal).toLocaleString('he-IL') + ' ₪' : '—'}</p>
+        <p class="text-xs text-gray-400 mt-0.5">${confirmedMonthly.length} חודשי · ${confirmedBi.length} דו-חודשי · ${confirmedInst.length} תשלומים</p>
+      </div>
+      <div class="rounded-lg border bg-blue-50 px-4 py-3">
+        <p class="text-xs text-gray-500 mb-1">תשלומים — סה"כ נותר</p>
+        <p class="text-xl font-bold text-blue-700 tabular-nums">${installRemainingTotal > 0 ? Math.round(installRemainingTotal).toLocaleString('he-IL') + ' ₪' : '—'}</p>
+        <p class="text-xs text-gray-400 mt-0.5">${installments.length} סדרות · ${Math.round(installNextMonth).toLocaleString('he-IL')} ₪ לחודש הבא</p>
+      </div>
+    </div>`;
+
+  // ── Confirmed summary ────────────────────────────────────────────
+  const confirmedSection = confirmed.length === 0 ? '' : `
+    <div class="mb-5">
+      <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">✅ תבניות מאושרות</h3>
+      <div class="divide-y rounded-lg border overflow-hidden">
+        ${confirmed.map(p => `
+          <div class="flex items-center justify-between px-3 py-2 text-sm bg-green-50/40 hover:bg-green-50">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="text-green-600">✅</span>
+              ${_typeBadge(p.type)}
+              <span class="truncate">${esc(p.description)}</span>
+              <span class="px-1.5 py-0.5 rounded text-xs shrink-0"
+                style="background:${(CATEGORY_COLORS[p.category]??'#d1d5db')}22;color:${CATEGORY_COLORS[p.category]??'#6b7280'}">
+                ${esc(p.category)}
+              </span>
+            </div>
+            <div class="flex items-center gap-3 shrink-0 text-xs text-gray-500 mr-4">
+              ${p.type === 'installment'
+                ? `<span>${p.current}/${p.total} · נותרו <strong>${p.remaining}</strong></span>`
+                : `<span>${p.occurrences} חודשים${p.count > 1 ? ` · <strong>${p.count}</strong> שורות` : ''}</span>`}
+              <span class="font-medium text-gray-800 tabular-nums">~${Math.abs(p.amount).toLocaleString('he-IL',{minimumFractionDigits:0,maximumFractionDigits:0})} ₪</span>
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>`;
+
+  // ── Installments (auto, no confirmation needed) ──────────────────
+  const installSection = installments.filter(p => !p.confirmed).length === 0 ? '' : `
+    <div class="mb-5">
+      <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">תשלומים (אוטומטי)</h3>
+      <div class="divide-y rounded-lg border overflow-hidden">
+        ${installments.filter(p => !p.confirmed).map(p => `
+          <div class="flex items-center justify-between px-3 py-2 text-sm bg-white hover:bg-gray-50">
+            <div class="flex items-center gap-2 min-w-0">
+              ${_typeBadge('installment')}
+              <span class="truncate">${esc(p.description)}</span>
+            </div>
+            <div class="flex items-center gap-3 shrink-0 text-xs text-gray-500 mr-4">
+              <span>${p.current}/${p.total} · נותרו <strong>${p.remaining}</strong></span>
+              <span class="font-medium text-gray-800 tabular-nums">${Math.abs(p.amount).toLocaleString('he-IL',{minimumFractionDigits:0,maximumFractionDigits:0})} ₪</span>
+            </div>
+          </div>`).join('')}
+      </div>
+    </div>`;
+
+  // ── Proposed recurring/bimonthly — need confirmation ────────────
+  const proposedSection = proposed.length === 0 ? '' : `
+    <div class="mb-4">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-xs font-semibold text-gray-400 uppercase tracking-wide">תבניות שזוהו — לאישור</h3>
+        <label class="text-xs text-gray-400 flex items-center gap-1 cursor-pointer">
+          <input type="checkbox" id="selectAllPatterns" checked onchange="toggleAllPatterns(this.checked)"> בחר הכל
+        </label>
+      </div>
+      <div class="divide-y rounded-lg border overflow-hidden mb-3">
+        ${proposed.map((p, idx) => `
+          <div class="flex items-center gap-2 px-3 py-2 text-sm bg-white hover:bg-gray-50">
+            <input type="checkbox" class="pattern-check" data-idx="${idx}" checked>
+            ${_typeBadge(p.type)}
+            <span class="truncate flex-1">${esc(p.description)}</span>
+            <span class="px-1.5 py-0.5 rounded text-xs shrink-0"
+              style="background:${(CATEGORY_COLORS[p.category]??'#d1d5db')}22;color:${CATEGORY_COLORS[p.category]??'#6b7280'}">
+              ${esc(p.category)}
+            </span>
+            <span class="text-xs text-gray-400 shrink-0">${p.occurrences} חודשים${p.count > 1 ? ` · ${p.count} שורות` : ''}</span>
+            <span class="font-medium text-xs tabular-nums shrink-0">~${Math.abs(p.amount).toLocaleString('he-IL',{minimumFractionDigits:0,maximumFractionDigits:0})} ₪</span>
+          </div>`).join('')}
+      </div>
+      <button onclick="confirmPatterns()"
+        class="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700">
+        ✅ אשר נבחרים
+      </button>
+    </div>`;
+
+  el.innerHTML = summaryBar + confirmedSection + installSection + proposedSection ||
+    '<p class="text-sm text-gray-400">לא זוהו תבניות חוזרות.</p>';
+
+  // Wire select-all
+  document.querySelectorAll('.pattern-check').forEach(cb =>
+    cb.addEventListener('change', () => {
+      const all = document.getElementById('selectAllPatterns');
+      const checks = document.querySelectorAll('.pattern-check');
+      const n = [...checks].filter(c => c.checked).length;
+      if (all) { all.indeterminate = n > 0 && n < checks.length; all.checked = n === checks.length; }
+    })
+  );
+}
+
+function toggleAllPatterns(checked) {
+  document.querySelectorAll('.pattern-check').forEach(cb => cb.checked = checked);
+}
+
+async function confirmPatterns() {
+  const proposed = allPatterns.filter(p => !p.confirmed && p.type !== 'installment');
+  const toConfirm = [];
+  document.querySelectorAll('.pattern-check:checked').forEach(cb => {
+    const idx = parseInt(cb.dataset.idx);
+    const p   = proposed[idx];
+    if (p) toConfirm.push({ description: p.description, type: p.type, category: p.category });
+  });
+  if (!toConfirm.length) return;
+
+  try {
+    const r = await fetch('/api/confirm-patterns', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: toConfirm }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+
+    // Reload predictions from server
+    _predictionsLoaded = false;
+    allPredictions = []; allPatterns = [];
+    const pd = await fetch('/api/predictions').then(r => r.json());
+    allPredictions = pd.predictions ?? [];
+    allPatterns    = pd.patterns    ?? [];
+    _predictionsLoaded = true;
+
+    renderPredictionsPanel();
+    renderAll();
+    showToast(`אושרו ${data.saved} תבניות ✅`);
+  } catch (e) {
+    alert(`שגיאה: ${e.message}`);
+  }
+}
+
+// ── Scraper Modal ─────────────────────────────────────────────────────────────
+
+let _scrapeRunning = false;
+let _scrapeES      = null;
+
+function openScrapeModal() {
+  document.getElementById('scrapeModal').classList.remove('hidden');
+}
+
+function closeScrapeModal() {
+  if (_scrapeRunning) return;
+  document.getElementById('scrapeModal').classList.add('hidden');
+  if (_scrapeES) { _scrapeES.close(); _scrapeES = null; }
+}
+
+function _scrapeLog(line) {
+  const log = document.getElementById('scrapeLog');
+  const atBottom = log.scrollHeight - log.scrollTop <= log.clientHeight + 24;
+
+  // Clear placeholder on first real line
+  const ph = log.querySelector('span.text-gray-600');
+  if (ph) ph.remove();
+
+  const el = document.createElement('div');
+  const lo = line.toLowerCase();
+  if (/error|failed|fail|❌|שגיאה|cancelled|בוטלה/.test(lo))
+    el.className = 'text-red-400';
+  else if (/warn|429|retry|retrying/.test(lo))
+    el.className = 'text-yellow-400';
+  else if (/✓|✅|done|success|הסתיימה|הצלחה/.test(lo))
+    el.className = 'text-green-400';
+  else
+    el.className = 'text-gray-300';
+
+  el.textContent = line;
+  log.appendChild(el);
+  if (atBottom) log.scrollTop = log.scrollHeight;
+}
+
+function _scrapeSetRunning(running) {
+  _scrapeRunning = running;
+  document.getElementById('btnRunScrape').disabled    = running;
+  document.getElementById('btnCancelScrape').style.display = running ? '' : 'none';
+  const closeBtn = document.getElementById('btnCloseScrape');
+  closeBtn.disabled = running;
+  closeBtn.classList.toggle('opacity-30', running);
+  document.getElementById('scrapeStatus').textContent =
+    running ? '⏳ סריקה רצה…' : '';
+}
+
+async function startScrape() {
+  const sel    = document.getElementById('scrapeMonths');
+  const months = parseInt(sel.value) || 1;
+
+  // Clear log
+  document.getElementById('scrapeLog').innerHTML = '';
+  _scrapeSetRunning(true);
+
+  // Start scraper process on server
+  let startOk = false;
+  try {
+    const r    = await fetch('/api/scrape', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ months }),
+    });
+    const data = await r.json();
+    if (!r.ok) { _scrapeLog(`❌ ${data.error}`); _scrapeSetRunning(false); return; }
+    startOk = true;
+  } catch (e) {
+    _scrapeLog(`❌ שגיאת רשת: ${e.message}`);
+    _scrapeSetRunning(false);
+    return;
+  }
+
+  // Open SSE stream
+  if (_scrapeES) _scrapeES.close();
+  _scrapeES = new EventSource('/api/scrape/stream');
+
+  _scrapeES.addEventListener('log',  e => _scrapeLog(JSON.parse(e.data)));
+  _scrapeES.addEventListener('done', () => _scrapeDone(true));
+  _scrapeES.addEventListener('fail', e => {
+    const { exitCode } = JSON.parse(e.data);
+    _scrapeLog(`❌ הסריקה נסתיימה עם שגיאה (exit ${exitCode})`);
+    _scrapeDone(false);
+  });
+  _scrapeES.addEventListener('idle', () => {
+    _scrapeLog('אין סריקה פעילה');
+    _scrapeDone(false);
+  });
+  _scrapeES.onerror = () => {
+    if (_scrapeRunning) {
+      _scrapeLog('[חיבור לשרת אבד]');
+      _scrapeES?.close(); _scrapeES = null;
+      _scrapeSetRunning(false);
+    }
+  };
+}
+
+async function cancelScrape() {
+  try { await fetch('/api/scrape', { method: 'DELETE' }); } catch {}
+}
+
+function _scrapeDone(success) {
+  if (_scrapeES) { _scrapeES.close(); _scrapeES = null; }
+  _scrapeSetRunning(false);
+  if (success) {
+    _scrapeLog('✅ הסריקה הסתיימה — מעדכן נתונים…');
+    fetch('/api/transactions')
+      .then(r => r.json())
+      .then(data => {
+        allTxns = data;
+        populateFilters();
+        renderAll();
+        updateUnknownBadge();
+        showToast('הנתונים עודכנו ✅');
+      });
+  }
+}
 
 // ── Category Suggestion Modal ─────────────────────────────────────────────────
 
