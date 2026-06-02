@@ -18,6 +18,24 @@ Free to use and adapt for your own needs — pull requests and feature suggestio
 
 ---
 
+## אבטחה ופרטיות / Security & Privacy
+
+<div dir="rtl">
+
+**עברית**
+1. **פרטי התחברות** — כדי למשוך נתוני עסקאות נדרשים פרטי כניסה עם סיסמה קבועה לאתרי חברות האשראי (כאל, מקס, ישראכרט). אלו אותם פרטים שבהם משתמשים באתר חברת האשראי.
+2. **חיבור חד-פעמי** — כל לחיצה על "משיכת נתונים" פותחת חיבור חדש לחברת האשראי, מושכת את הנתונים, ומתנתקת מיד לאחר מכן. אין חיבור רקע קבוע.
+3. **פרטיות כרטיס** — בשום שלב לא נשמרים ולא מוצגים מספרי כרטיסי אשראי מלאים. המידע הנמשך מחברות האשראי כולל אך ורק רשימת עסקאות שבוצעו (תאריך, סכום, שם בית עסק) — לא פרטי כרטיס.
+
+</div>
+
+> **English**
+> 1. **Login credentials required** — scraping requires the same username and fixed password you use to log in to each credit company's website (Cal, Max, Isracard). No special API keys or tokens are needed.
+> 2. **One-time connection** — each "Pull data" click opens a fresh session with the credit provider, fetches the transaction list, and immediately disconnects. There is no persistent background connection.
+> 3. **Card privacy** — full card numbers are never stored or displayed. The only data pulled from the credit companies is the transaction list (date, amount, merchant name) — no card details.
+
+---
+
 ## Quick Start
 
 ```bash
