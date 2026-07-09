@@ -48,7 +48,7 @@ cp .env.example .env
 # fill in your bank credentials (see Credentials below)
 
 # 3. Start the dashboard
-node app.js
+npm run serve
 # open http://localhost:3000
 
 # 4. Scrape transactions (or use the ⚡ button in the dashboard)

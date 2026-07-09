@@ -138,8 +138,8 @@
       <label class="text-sm text-gray-600 shrink-0">היקף:</label>
       <select id="scrapeMonths" class="border rounded-lg px-3 py-1.5 text-sm bg-white">
         <option value="1">החודש הנוכחי</option>
+        <option value="0" data-future="true">החודש הנוכחי + הבא</option>
         <option value="12">12 חודשים אחרונים</option>
-        <option value="0" data-future="true">2 חודשים קדימה</option>
       </select>
       <button id="btnRunScrape" onclick="startScrape()"
         class="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-40">
@@ -808,9 +808,11 @@ function _scrapeDone(success) {
 
 // ── Category Suggestion Modal ─────────────────────────────────────────────────
 
-let _unknownItems = [];   // [{description, count}]
-let _suggestions  = [];   // [{description, suggested}]
-let _knownCats    = [];   // string[]
+let _unknownItems    = [];  // currently displayed [{description, count}]
+let _allUnknownItems = [];  // full set from API
+let _suggestions     = [];  // [{description, suggested}] — parallel to _unknownItems
+let _knownCats       = [];
+let _filterCurrentMonth = false;
 
 function updateUnknownBadge() {
   const count = allTxns.filter(t => t.category === 'אחר').length;
@@ -834,48 +836,118 @@ async function openCategoryModal() {
       fetch('/api/unknown-categories').then(r => r.json()),
       fetch('/api/categories').then(r => r.json()),
     ]);
-    _unknownItems = unknownData;
-    _knownCats    = catsData;
-    _suggestions  = [];
-    renderModalIdle();
+    _allUnknownItems = unknownData;
+    _knownCats       = catsData;
+    _applyMonthFilter();
+    renderModal();
   } catch (e) {
     document.getElementById('catModalContent').innerHTML =
       `<div class="text-red-500 text-center py-10">שגיאה: ${esc(e.message)}</div>`;
   }
 }
 
-function renderModalIdle() {
-  const total = _unknownItems.reduce((s, i) => s + i.count, 0);
-  const none  = _unknownItems.length === 0;
+function _applyMonthFilter() {
+  if (_filterCurrentMonth) {
+    const nowMonth = monthCutoff(1);
+    const desc = new Map();
+    for (const t of allTxns) {
+      if (t.category === 'אחר' && t.month === nowMonth && !t.predicted) {
+        desc.set(t.description, (desc.get(t.description) ?? 0) + 1);
+      }
+    }
+    _unknownItems = [...desc.entries()].map(([description, count]) => ({ description, count }));
+  } else {
+    _unknownItems = _allUnknownItems;
+  }
+  // Preserve any suggestions the user already set for descriptions that remain
+  const existing = new Map(_suggestions.map(s => [s.description, s.suggested]));
+  _suggestions = _unknownItems.map(i => ({
+    description: i.description,
+    suggested:   existing.get(i.description) ?? (_knownCats[0] ?? 'אחר'),
+  }));
+}
 
-  document.getElementById('catModalContent').innerHTML = none
-    ? `<div class="text-center py-10 text-green-600 text-lg">✅ כל העסקאות מסווגות!</div>`
-    : `
-      <div class="flex items-center justify-between mb-4">
-        <p class="text-sm text-gray-600">
-          נמצאו <strong>${_unknownItems.length}</strong> תיאורים ייחודיים
-          <span class="text-gray-400">(${total} עסקאות)</span>
-        </p>
+function renderModal() {
+  const total = _unknownItems.reduce((s, i) => s + i.count, 0);
+
+  if (_unknownItems.length === 0) {
+    document.getElementById('catModalContent').innerHTML =
+      `<div class="text-center py-10 text-green-600 text-lg">✅ כל העסקאות מסווגות!</div>`;
+    return;
+  }
+
+  document.getElementById('catModalContent').innerHTML = `
+    <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+      <p class="text-sm text-gray-600">
+        <strong>${_unknownItems.length}</strong> תיאורים ייחודיים
+        <span class="text-gray-400">(${total} עסקאות)</span>
+      </p>
+      <div class="flex items-center gap-3 flex-wrap">
+        <label class="text-xs text-gray-500 flex items-center gap-1 cursor-pointer select-none">
+          <input type="checkbox" id="filterCurrentMonth" ${_filterCurrentMonth ? 'checked' : ''}
+            onchange="_filterCurrentMonth=this.checked;_applyMonthFilter();renderModal()">
+          חודש נוכחי בלבד
+        </label>
+        <label class="text-xs text-gray-500 flex items-center gap-1 cursor-pointer select-none">
+          <input type="checkbox" id="selectAll" onchange="modalToggleAll(this.checked)"> בחר הכל
+        </label>
         <button id="btnSuggest" onclick="runSuggestions()"
-          class="flex items-center gap-1.5 px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700">
+          class="flex items-center gap-1.5 px-3 py-1.5 bg-purple-600 text-white rounded-lg text-xs font-medium hover:bg-purple-700">
           ✨ הצע עם OpenAI
         </button>
       </div>
-      <div class="rounded-lg border overflow-hidden">
-        <div class="max-h-72 overflow-y-auto">
-          <table class="w-full text-sm">
-            <tbody class="divide-y">
-              ${_unknownItems.map(i => `
+    </div>
+    <div class="rounded-lg border overflow-hidden">
+      <div class="max-h-[45vh] overflow-y-auto">
+        <table class="w-full text-sm">
+          <thead class="sticky top-0 bg-gray-50 border-b">
+            <tr class="text-right text-xs text-gray-500">
+              <th class="px-3 py-2 w-8"></th>
+              <th class="px-3 py-2">תיאור</th>
+              <th class="px-3 py-2">קטגוריה</th>
+              <th class="px-3 py-2 text-left w-12">×</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y" id="suggestionsBody">
+            ${_suggestions.map((s, idx) => {
+              const isOther = s.suggested === 'אחר' || s.suggested === (_knownCats[0] ?? '');
+              return `
                 <tr class="hover:bg-gray-50">
-                  <td class="px-3 py-1.5">${esc(i.description)}</td>
-                  <td class="px-3 py-1.5 text-gray-400 text-xs text-left tabular-nums">${i.count}×</td>
-                </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
+                  <td class="px-3 py-2 text-center">
+                    <input type="checkbox" class="sug-check" data-idx="${idx}">
+                  </td>
+                  <td class="px-3 py-2 max-w-[16rem] truncate" title="${esc(s.description)}">${esc(s.description)}</td>
+                  <td class="px-3 py-2">
+                    <select class="sug-cat border rounded px-2 py-0.5 text-xs w-full" data-idx="${idx}"
+                      onchange="_suggestions[${idx}].suggested=this.value;updateApproveBtn()">
+                      ${_knownCats.map(c =>
+                        `<option value="${esc(c)}" ${c === s.suggested ? 'selected' : ''}>${esc(c)}</option>`
+                      ).join('')}
+                    </select>
+                  </td>
+                  <td class="px-3 py-2 text-gray-400 text-xs text-left tabular-nums">${_unknownItems[idx].count}×</td>
+                </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
       </div>
-      <p class="text-xs text-gray-400 mt-3 text-center">לחץ "הצע עם OpenAI" לקבלת הצעות אוטומטיות</p>
-    `;
+    </div>
+    <div class="mt-4 flex items-center justify-between">
+      <span id="approveCount" class="text-sm text-gray-500">בחר שורות לשמירה</span>
+      <div class="flex gap-2">
+        <button onclick="closeCategoryModal()"
+          class="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border rounded-lg">סגור</button>
+        <button id="btnApprove" onclick="applyApproved()"
+          class="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-40"
+          disabled>✅ שמור נבחרים</button>
+      </div>
+    </div>
+  `;
+
+  document.querySelectorAll('.sug-check').forEach(cb =>
+    cb.addEventListener('change', updateApproveBtn)
+  );
+  updateApproveBtn();
 }
 
 async function runSuggestions() {
@@ -890,81 +962,24 @@ async function runSuggestions() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error ?? 'שגיאה לא ידועה');
-    _suggestions = data.suggestions;
-    renderModalSuggestions();
+
+    // Merge AI suggestions into _suggestions
+    const sugMap = new Map(data.suggestions.map(s => [s.description, s.suggested]));
+    _suggestions = _unknownItems.map(i => ({
+      description: i.description,
+      suggested:   sugMap.get(i.description) ?? (_knownCats[0] ?? 'אחר'),
+    }));
+    renderModal();
+
+    // Auto-check rows where AI picked a real category (not 'אחר')
+    document.querySelectorAll('.sug-check').forEach((cb, i) => {
+      cb.checked = _suggestions[i]?.suggested !== 'אחר';
+    });
+    updateApproveBtn();
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = '✨ הצע עם OpenAI'; }
     alert(`שגיאה מ-OpenAI: ${e.message}`);
   }
-}
-
-function renderModalSuggestions() {
-  const catOpts = _knownCats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
-
-  document.getElementById('catModalContent').innerHTML = `
-    <div class="flex items-center justify-between mb-3">
-      <p class="text-sm text-gray-600">
-        סמן את ההצעות שברצונך לאשר ולחץ "שמור"
-      </p>
-      <div class="flex items-center gap-2">
-        <label class="text-xs text-gray-500 flex items-center gap-1 cursor-pointer">
-          <input type="checkbox" id="selectAll" checked onchange="modalToggleAll(this.checked)"> בחר הכל
-        </label>
-      </div>
-    </div>
-    <div class="rounded-lg border overflow-hidden">
-      <div class="max-h-[45vh] overflow-y-auto">
-        <table class="w-full text-sm">
-          <thead class="sticky top-0 bg-gray-50 border-b">
-            <tr class="text-right text-xs text-gray-500">
-              <th class="px-3 py-2 w-8"></th>
-              <th class="px-3 py-2">תיאור</th>
-              <th class="px-3 py-2">קטגוריה מוצעת</th>
-              <th class="px-3 py-2 text-left w-16">×</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y" id="suggestionsBody">
-            ${_suggestions.map((s, idx) => {
-              const count = _unknownItems.find(i => i.description === s.description)?.count ?? 1;
-              const isOther = s.suggested === 'אחר';
-              return `
-                <tr class="hover:bg-gray-50 ${isOther ? 'bg-yellow-50' : ''}">
-                  <td class="px-3 py-2 text-center">
-                    <input type="checkbox" class="sug-check" data-idx="${idx}" ${isOther ? '' : 'checked'}>
-                  </td>
-                  <td class="px-3 py-2 max-w-[16rem] truncate" title="${esc(s.description)}">${esc(s.description)}</td>
-                  <td class="px-3 py-2">
-                    <select class="sug-cat border rounded px-2 py-0.5 text-xs w-full" data-idx="${idx}"
-                      onchange="_suggestions[${idx}].suggested=this.value;updateApproveBtn()">
-                      ${_knownCats.map(c =>
-                        `<option value="${esc(c)}" ${c === s.suggested ? 'selected' : ''}>${esc(c)}</option>`
-                      ).join('')}
-                    </select>
-                  </td>
-                  <td class="px-3 py-2 text-gray-400 text-xs text-left tabular-nums">${count}×</td>
-                </tr>`;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-    <div class="mt-4 flex items-center justify-between">
-      <span id="approveCount" class="text-sm text-gray-500"></span>
-      <div class="flex gap-2">
-        <button onclick="closeCategoryModal()"
-          class="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border rounded-lg">סגור</button>
-        <button id="btnApprove" onclick="applyApproved()"
-          class="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-medium hover:bg-green-700 disabled:opacity-40"
-          disabled>✅ שמור נבחרים</button>
-      </div>
-    </div>
-  `;
-
-  // Wire checkbox listeners
-  document.querySelectorAll('.sug-check').forEach(cb =>
-    cb.addEventListener('change', updateApproveBtn)
-  );
-  updateApproveBtn();
 }
 
 function updateApproveBtn() {
