@@ -1,5 +1,7 @@
 # Payment Predictions
 
+How the 🔮 button projects upcoming payments — instalments, monthly and bi-monthly recurring charges — from your transaction history.
+
 - [Overview](#overview)
 - [What gets predicted](#what-gets-predicted)
 - [Activating predictions](#activating-predictions)
@@ -31,7 +33,7 @@ Installment transactions show a **`3/12`** badge in the table. Hover the descrip
 
 Any merchant that appears with the same description in **3+ consecutive months** is predicted to recur in the next 2 months. Amount variation is allowed — insurance premiums, utilities with interest, and other charges that drift slightly are still recognised. The most recent amount is used for the prediction.
 
-If a merchant has **multiple products** with the same description (e.g. several insurance policies billed separately), each individual line from the most recent month gets its own prediction.
+If a merchant has **multiple products** with the same description (e.g. several insurance policies billed separately), the auto payment tags split them into `description-1`, `description-2`, … (see [payment-tags.md](payment-tags.md)), and each tagged series is detected, confirmed and predicted **independently**. A pattern that was confirmed before tagging existed is inherited automatically by all its tagged series.
 
 ### Bi-monthly charges (דו-חודשי)
 
@@ -88,16 +90,18 @@ Stored at the project root, **gitignored**, auto-created on first server start.
 
 ```json
 {
-  "הפניקס חיים ובריאות": {
+  "חברת ביטוח-ביטוח רכב": {
     "type": "recurring",
     "category": "ביטוח ופיננסים"
   },
-  "עירית תל אביב יפו, ארנונה": {
+  "עירייה - ארנונה": {
     "type": "bimonthly",
     "category": "חשבונות ושירותים"
   }
 }
 ```
+
+Keys are descriptions as they appear in the dashboard — for tagged charges that means the combined `description-tag` form (see [payment-tags.md](payment-tags.md)).
 
 - **`type`**: `"recurring"` (monthly) or `"bimonthly"`
 - **`category`**: used for display in the confirmed patterns section

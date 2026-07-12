@@ -104,6 +104,7 @@ Open `http://localhost:3000` after starting `node app.js`.
 
 - **Installments**: `2/12` badge on instalment transactions; hover for full bank memo
 - **Predictions**: shown in purple with 🔮 — de-duplicated against real scraper data
+- **Payment tags**: a provider that bills several separate recurring charges under one description (e.g. an insurer charging multiple policies every month) is split automatically into `description-1`, `description-2`, … ranked cheapest → most expensive. Click the **✏️** next to a tagged row to give the tag a meaningful name (e.g. `חברת ביטוח-ביטוח רכב`). See [docs/payment-tags.md](docs/payment-tags.md)
 - Refunds shown in green; expenses in red
 
 ### Scraping from the dashboard
@@ -144,11 +145,12 @@ const sources = [
 
 ## Detailed documentation
 
-| Topic | File |
+| File | What it covers |
 |---|---|
-| Categories, aliases, overrides, AI suggestions | [docs/configuration.md](docs/configuration.md) |
-| Payment predictions & confirmed patterns | [docs/predictions.md](docs/predictions.md) |
-| Docker setup | [docs/docker.md](docs/docker.md) |
+| [docs/configuration.md](docs/configuration.md) | How transactions get their category: keyword rules, bank-name aliases, manual overrides, and the AI suggestion tool |
+| [docs/payment-tags.md](docs/payment-tags.md) | Telling apart multiple recurring charges billed under one description: auto-tagging rules, renaming tags, limitations |
+| [docs/predictions.md](docs/predictions.md) | The 🔮 prediction engine: instalment projections, recurring/bi-monthly detection, confirming patterns |
+| [docs/docker.md](docs/docker.md) | Running the dashboard and scraper in Docker: setup, commands, security details |
 
 ---
 
@@ -162,6 +164,7 @@ MonthlyReport/
 ├── categories.json          # ← EDIT THIS — keyword rules and aliases
 ├── overrides.json           # Manual description → category mappings (gitignored, auto-created)
 ├── confirmed-patterns.json  # Confirmed recurring billing patterns (gitignored, auto-created)
+├── payment-tags.json        # Custom names for auto payment tags (gitignored, auto-created)
 ├── public/
 │   └── index.html           # Dashboard SPA (Chart.js + Tailwind, no build step)
 ├── reports/                 # Scraped data — gitignored
@@ -170,9 +173,10 @@ MonthlyReport/
 │           ├── raw-{card}.json
 │           └── report-{card}.md
 ├── docs/
-│   ├── configuration.md
-│   ├── predictions.md
-│   └── docker.md
+│   ├── configuration.md     # Categories, aliases, overrides, AI suggestions
+│   ├── payment-tags.md      # Auto-tagging of multi-charge recurring providers
+│   ├── predictions.md       # Prediction engine & confirmed patterns
+│   └── docker.md            # Docker setup
 ├── .env                     # Credentials — gitignored
 ├── .env.example             # Template
 ├── Dockerfile
@@ -180,4 +184,4 @@ MonthlyReport/
 └── package.json
 ```
 
-`overrides.json` and `confirmed-patterns.json` are created automatically on first server start.
+`overrides.json`, `confirmed-patterns.json` and `payment-tags.json` are created automatically on first server start.

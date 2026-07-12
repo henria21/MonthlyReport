@@ -162,6 +162,28 @@
   </div>
 </div>
 
+<!-- ── Tag Rename Modal ───────────────────────────────────────────────────── -->
+<div id="tagModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4"
+     onclick="if(event.target===this)closeTagModal()">
+  <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5">
+    <h2 class="font-bold text-base mb-1">🏷️ שינוי שם תגית</h2>
+    <p id="tagModalDesc" class="text-sm text-gray-500 mb-3 truncate"></p>
+    <input id="tagModalInput" type="text" placeholder="שם חדש לתגית"
+      class="border rounded-lg px-3 py-2 text-sm w-full mb-4"
+      onkeydown="if(event.key==='Enter')saveTagRename(false)">
+    <div class="flex items-center justify-between gap-2">
+      <button id="tagModalReset" onclick="saveTagRename(true)"
+        class="px-2 py-2 text-xs text-gray-400 hover:text-red-600">↩ חזרה למספר</button>
+      <div class="flex gap-2">
+        <button onclick="closeTagModal()"
+          class="px-4 py-2 text-sm text-gray-600 hover:text-gray-900 border rounded-lg">ביטול</button>
+        <button onclick="saveTagRename(false)"
+          class="px-4 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700">שמור</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ── Category Suggestion Modal ──────────────────────────────────────────── -->
 <div id="catModal" class="hidden fixed inset-0 bg-black/50 z-40 flex items-center justify-center p-4"
      onclick="if(event.target===this)closeCategoryModal()">
@@ -379,6 +401,10 @@ function renderAll() {
       : '';
     const predBadge = isPred ? `<span class="mr-1 text-indigo-400 text-xs">🔮</span>` : '';
     const amtColor  = isPred ? 'text-indigo-500' : (t.chargedAmount < 0 ? 'text-red-600' : 'text-green-600');
+    const tagBtn = (!isPred && t.tag && t.baseDescription)
+      ? `<button class="tag-edit text-gray-300 hover:text-purple-600 text-xs shrink-0" title="שנה שם תגית"
+           data-base="${esc(t.baseDescription)}" data-autotag="${esc(t.autoTag ?? '')}" data-tag="${esc(t.tag)}">✏️</button>`
+      : '';
     return `
     <tr class="${rowClass}">
       <td class="py-1.5 pr-1 text-gray-500 whitespace-nowrap">${new Date(t.date).toLocaleDateString('he-IL')}</td>
@@ -386,6 +412,7 @@ function renderAll() {
         <div class="flex items-center gap-1 flex-wrap">
           ${predBadge}${instBadge}
           <span class="truncate" title="${esc(t.memo ?? t.description)}">${esc(t.description)}</span>
+          ${tagBtn}
         </div>
       </td>
       <td class="py-1.5 pr-3">
@@ -446,6 +473,61 @@ function populateFilters() {
   document.getElementById(id).addEventListener('change', renderAll)
 );
 document.getElementById('searchTxn').addEventListener('input', renderAll);
+
+// ── Tag rename ────────────────────────────────────────────────────────────────
+
+let _tagCtx = null;
+
+// Delegated: table body is re-rendered constantly, the listener survives it
+document.getElementById('txnTableBody').addEventListener('click', e => {
+  const btn = e.target.closest('.tag-edit');
+  if (btn) openTagModal(btn.dataset.base, btn.dataset.autotag, btn.dataset.tag);
+});
+
+function openTagModal(base, autoTag, tag) {
+  _tagCtx = { base, autoTag };
+  const renamed = tag !== autoTag;
+  document.getElementById('tagModalDesc').textContent = `${base} — תגית ${autoTag}`;
+  const input = document.getElementById('tagModalInput');
+  input.value = renamed ? tag : '';
+  document.getElementById('tagModalReset').style.display = renamed ? '' : 'none';
+  document.getElementById('tagModal').classList.remove('hidden');
+  input.focus();
+}
+
+function closeTagModal() {
+  document.getElementById('tagModal').classList.add('hidden');
+  _tagCtx = null;
+}
+
+async function saveTagRename(reset) {
+  if (!_tagCtx) return;
+  const name = reset ? '' : document.getElementById('tagModalInput').value.trim();
+  try {
+    const r = await fetch('/api/rename-tag', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ description: _tagCtx.base, autoTag: _tagCtx.autoTag, name }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error ?? 'שגיאה');
+    closeTagModal();
+
+    // Descriptions changed — reload everything that shows them
+    allTxns = await fetch('/api/transactions').then(r => r.json());
+    if (_predictionsLoaded) {
+      const pd = await fetch('/api/predictions').then(r => r.json());
+      allPredictions = pd.predictions ?? [];
+      allPatterns    = pd.patterns    ?? [];
+      if (_predictionsActive) renderPredictionsPanel();
+    }
+    populateFilters();
+    renderAll();
+    showToast(`התגית עודכנה ל"${data.name}" ✅`);
+  } catch (e) {
+    alert(`שגיאה: ${e.message}`);
+  }
+}
 
 // Load data
 fetch('/api/transactions')
@@ -852,7 +934,9 @@ function _applyMonthFilter() {
     const desc = new Map();
     for (const t of allTxns) {
       if (t.category === 'אחר' && t.month === nowMonth && !t.predicted) {
-        desc.set(t.description, (desc.get(t.description) ?? 0) + 1);
+        // Overrides are keyed by the original description, not the tagged one
+        const d = t.baseDescription ?? t.description;
+        desc.set(d, (desc.get(d) ?? 0) + 1);
       }
     }
     _unknownItems = [...desc.entries()].map(([description, count]) => ({ description, count }));

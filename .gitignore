@@ -3,3 +3,4 @@ reports/
 node_modules/
 confirmed-patterns.json
 overrides.json
+payment-tags.json

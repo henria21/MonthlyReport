@@ -1,4 +1,6 @@
-# Configuration
+# Configuration — categories
+
+How transactions get their category, and how to correct the mapping. For telling apart multiple recurring charges that share one description, see [payment-tags.md](payment-tags.md).
 
 - [Categories — keyword rules](#categories--keyword-rules)
 - [Aliases — bank name normalisation](#aliases--bank-name-normalisation)
@@ -132,3 +134,7 @@ OPENAI_API_KEY=sk-...
 
 Only your known categories are sent to OpenAI — the model cannot invent new ones.  
 If the key is missing the button still appears but shows a Hebrew error when clicked.
+
+---
+
+**Related:** payment tags (splitting multiple recurring charges that share one description) are documented separately in [payment-tags.md](payment-tags.md). Categories and tags are independent — categories are always resolved from the original description, so one category override covers all of a provider's tagged charges.
